@@ -51,6 +51,15 @@ public static class SoloBilliardsUi
         return rawImage;
     }
 
+    public static RawImage AddAspectRawImage(RectTransform rect, Texture texture, Color color, float aspectRatio, AspectRatioFitter.AspectMode aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent)
+    {
+        var rawImage = AddRawImage(rect, texture, color);
+        var fitter = rect.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode = aspectMode;
+        fitter.aspectRatio = Mathf.Max(0.01f, aspectRatio);
+        return rawImage;
+    }
+
     public static Text AddText(RectTransform rect, string value, int fontSize, TextAnchor anchor, Color color, FontStyle style = FontStyle.Normal)
     {
         var text = rect.gameObject.AddComponent<Text>();

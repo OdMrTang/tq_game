@@ -6,6 +6,9 @@ using UnityEngine.UI;
 
 public sealed class SoloBilliardsApp : MonoBehaviour
 {
+    private const float LandscapeReferenceWidth = 1920f;
+    private const float LandscapeReferenceHeight = 1080f;
+
     private readonly string[] cueNames = { "经典木杆", "黑曜之刃", "璀璨星辰", "烈焰红莲", "翡翠龙纹" };
     private readonly string[] skinNames = { "经典绿茵", "深海蓝", "皇家红", "暗夜黑", "鎏金时代", "靛黑之夜" };
     private readonly string[] characterNames = { "凌云", "维克多", "纱织", "马库斯" };
@@ -76,7 +79,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
     private int qualityLevel = 2;
     private int frameRateLimit = 60;
     private bool currentScreenUsesDesign;
-    private bool useDesignCuts = true;
+    private bool useDesignCuts = false;
     private float bannerTimer;
     private SoloBilliardsMode pendingMode = SoloBilliardsMode.Classic8;
     private SoloBilliardsDifficulty selectedDifficulty = SoloBilliardsDifficulty.Normal;
@@ -218,7 +221,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
         canvas.sortingOrder = 100;
         scaler = canvasGo.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1080f, 1920f);
+        scaler.referenceResolution = new Vector2(LandscapeReferenceWidth, LandscapeReferenceHeight);
         scaler.matchWidthOrHeight = 0.5f;
 
         safeRoot = SoloBilliardsUi.CreateNode("SafeArea", canvas.transform);
@@ -246,12 +249,6 @@ public sealed class SoloBilliardsApp : MonoBehaviour
 
     private void ApplySafeArea()
     {
-        if (useDesignCuts)
-        {
-            SoloBilliardsUi.Stretch(safeRoot, Vector2.zero, Vector2.zero);
-            return;
-        }
-
         Rect area = Screen.safeArea;
         if (area.width <= 0f || area.height <= 0f)
         {
@@ -274,7 +271,9 @@ public sealed class SoloBilliardsApp : MonoBehaviour
     private RectTransform BeginScreen(string name, bool landscape)
     {
         shotHeld = false;
-        SwitchOrientation(landscape);
+        // The game is intentionally landscape-first. Keeping one reference frame prevents
+        // the old portrait cuts from forcing a second, distorted layout system.
+        SwitchOrientation(true);
         ApplySafeArea();
 
         if (screenRoot != null)
@@ -309,7 +308,8 @@ public sealed class SoloBilliardsApp : MonoBehaviour
             }
         }
 
-        if (!landscape)
+        bool isGameScreen = name == "Game";
+        if (!isGameScreen)
         {
             boardHost.SetActive(false);
             worldCamera.enabled = false;
@@ -388,9 +388,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
         {
             SoloBilliardsUi.Stretch(frame, Vector2.zero, Vector2.zero);
         }
-        var image = frame.gameObject.AddComponent<RawImage>();
-        image.texture = texture;
-        image.color = Color.white;
+        var image = SoloBilliardsUi.AddAspectRawImage(frame, texture, Color.white, texture.width / (float)texture.height, AspectRatioFitter.AspectMode.EnvelopeParent);
         image.raycastTarget = false;
         return frame;
     }
@@ -584,8 +582,8 @@ public sealed class SoloBilliardsApp : MonoBehaviour
 
     private void SwitchOrientation(bool landscape)
     {
-        Screen.orientation = landscape ? ScreenOrientation.LandscapeLeft : ScreenOrientation.Portrait;
-        scaler.referenceResolution = landscape ? new Vector2(2670f, 1200f) : new Vector2(1080f, 1920f);
+        Screen.orientation = ScreenOrientation.LandscapeLeft;
+        scaler.referenceResolution = new Vector2(LandscapeReferenceWidth, LandscapeReferenceHeight);
         worldCamera.enabled = landscape;
     }
 
@@ -601,31 +599,33 @@ public sealed class SoloBilliardsApp : MonoBehaviour
     {
         var bg = SoloBilliardsUi.CreateNode("Background", parent);
         SoloBilliardsUi.Stretch(bg, Vector2.zero, Vector2.zero);
-        SoloBilliardsUi.AddRawImage(bg, SoloBilliardsTheme.GetDarkNoiseTexture(), Color.white);
+        var backdropTexture = Resources.Load<Texture2D>("ArtCuts/Landscape/home_backdrop");
+        RawImage backdropImage;
+        if (backdropTexture != null)
+        {
+            backdropImage = SoloBilliardsUi.AddAspectRawImage(bg, backdropTexture, Color.white, backdropTexture.width / (float)backdropTexture.height);
+        }
+        else
+        {
+            backdropImage = SoloBilliardsUi.AddRawImage(bg, SoloBilliardsTheme.GetDarkNoiseTexture(), Color.white);
+        }
 
-        var topGlow = SoloBilliardsUi.CreateNode("TopGlow", bg);
-        SoloBilliardsUi.Anchor(topGlow, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(1200f, 700f), new Vector2(0f, 120f));
-        var topGlowImage = SoloBilliardsUi.AddImage(topGlow, new Color(0.88f, 0.7f, 0.28f, 0.08f), SoloBilliardsTheme.GetCircleSprite());
-        topGlowImage.type = Image.Type.Simple;
+        backdropImage.raycastTarget = false;
 
-        var felt = SoloBilliardsUi.CreateNode("Felt", bg);
-        SoloBilliardsUi.Anchor(felt, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(980f, 900f), new Vector2(0f, 220f));
-        SoloBilliardsUi.AddRawImage(felt, SoloBilliardsTheme.GetFeltTexture(), Color.white);
-        var feltMask = felt.gameObject.AddComponent<Mask>();
-        feltMask.showMaskGraphic = true;
-        var feltImage = felt.GetComponent<RawImage>();
-        feltImage.uvRect = new Rect(0f, 0f, 5f, 4f);
-        felt.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.22f);
+        var shade = SoloBilliardsUi.CreateNode("Shade", bg);
+        SoloBilliardsUi.Stretch(shade, Vector2.zero, Vector2.zero);
+        var shadeImage = SoloBilliardsUi.AddImage(shade, new Color(0.01f, 0.02f, 0.025f, 0.58f), SoloBilliardsTheme.GetRoundedSprite());
+        shadeImage.raycastTarget = false;
 
-        CreateDecorativeBall(felt, new Vector2(-260f, 360f), 130f, SoloBilliardsTheme.GetBallColor(8), "8");
-        CreateDecorativeBall(felt, new Vector2(190f, 190f), 110f, SoloBilliardsTheme.GetBallColor(1), "1");
-        CreateDecorativeBall(felt, new Vector2(0f, 40f), 160f, Color.white, string.Empty);
+        var horizon = SoloBilliardsUi.CreateNode("Horizon", bg);
+        SoloBilliardsUi.Anchor(horizon, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 460f), Vector2.zero);
+        var horizonImage = SoloBilliardsUi.AddImage(horizon, new Color(0.01f, 0.02f, 0.025f, 0.34f), SoloBilliardsTheme.GetRoundedSprite());
+        horizonImage.raycastTarget = false;
 
-        var cue = SoloBilliardsUi.CreateNode("CueStick", felt);
-        SoloBilliardsUi.Anchor(cue, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(440f, 18f), new Vector2(-80f, -120f));
-        var cueImage = SoloBilliardsUi.AddImage(cue, new Color(0.77f, 0.55f, 0.24f, 1f));
-        cueImage.type = Image.Type.Sliced;
-        cue.localRotation = Quaternion.Euler(0f, 0f, -35f);
+        var accent = SoloBilliardsUi.CreateNode("Accent", bg);
+        SoloBilliardsUi.Anchor(accent, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, 360f), new Vector2(44f, -150f));
+        var accentImage = SoloBilliardsUi.AddImage(accent, SoloBilliardsTheme.Gold, SoloBilliardsTheme.GetRoundedSprite());
+        accentImage.raycastTarget = false;
     }
 
     private void ShowLoadingScreen()
@@ -677,28 +677,63 @@ public sealed class SoloBilliardsApp : MonoBehaviour
     private void ShowHomeScreen()
     {
         localVersusEnabled = false;
-        var root = BeginScreen("Home", false);
+        var root = BeginScreen("Home", true);
 
-        var title = SoloBilliardsUi.CreateNode("Title", root);
-        SoloBilliardsUi.Anchor(title, new Vector2(0.5f, 0.72f), new Vector2(0.5f, 0.72f), new Vector2(0.5f, 0.5f), new Vector2(820f, 150f), Vector2.zero);
-        var titleText = SoloBilliardsUi.AddText(title, "单机台球", 104, TextAnchor.MiddleCenter, SoloBilliardsTheme.Gold, FontStyle.Bold);
-        SoloBilliardsUi.AddShadow(titleText, new Color(0f, 0f, 0f, 0.5f), new Vector2(0f, -8f));
+        var brand = SoloBilliardsUi.CreateNode("Brand", root);
+        SoloBilliardsUi.Anchor(brand, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(620f, 74f), new Vector2(92f, -64f));
+        var brandText = SoloBilliardsUi.AddText(brand, "单机台球", 42, TextAnchor.MiddleLeft, SoloBilliardsTheme.Text, FontStyle.Bold);
+        SoloBilliardsUi.AddShadow(brandText, new Color(0f, 0f, 0f, 0.7f), new Vector2(0f, -3f));
 
-        var subtitle = SoloBilliardsUi.CreateNode("Subtitle", root);
-        SoloBilliardsUi.Anchor(subtitle, new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.5f), new Vector2(700f, 52f), Vector2.zero);
-        SoloBilliardsUi.AddText(subtitle, "离线可玩 · 简单上手 · 一杆就爽", 28, TextAnchor.MiddleCenter, SoloBilliardsTheme.TextMuted);
+        var status = SoloBilliardsUi.CreateNode("Status", root);
+        SoloBilliardsUi.Anchor(status, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(620f, 34f), new Vector2(96f, -104f));
+        SoloBilliardsUi.AddText(status, "OFFLINE PLAY  /  一个人也能随时开局", 18, TextAnchor.MiddleLeft, SoloBilliardsTheme.TextMuted);
 
-        var quickStart = SoloBilliardsUi.CreateTextButton(root, "QuickStart", "快速开始", new Color(0.9f, 0.7f, 0.25f, 1f), new Color(0.24f, 0.17f, 0.03f, 1f), 48, StartQuickMatch);
-        SoloBilliardsUi.Anchor(quickStart.GetComponent<RectTransform>(), new Vector2(0.5f, 0.48f), new Vector2(0.5f, 0.48f), new Vector2(0.5f, 0.5f), new Vector2(560f, 118f), Vector2.zero);
+        var settings = SoloBilliardsUi.CreateTextButton(root, "Settings", "设置", new Color(0f, 0f, 0f, 0.58f), SoloBilliardsTheme.Text, 24, ShowSettingsModal);
+        SoloBilliardsUi.Anchor(settings.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(154f, 64f), new Vector2(-92f, -64f));
 
-        var practice = SoloBilliardsUi.CreateTextButton(root, "Practice", "练习", SoloBilliardsTheme.PanelSoft, SoloBilliardsTheme.Text, 32, StartPracticeMatch);
-        SoloBilliardsUi.Anchor(practice.GetComponent<RectTransform>(), new Vector2(0.5f, 0.38f), new Vector2(0.5f, 0.38f), new Vector2(0.5f, 0.5f), new Vector2(250f, 86f), new Vector2(-140f, 0f));
+        var hero = CreatePanel(root, new Vector2(0.5f, 0.5f), new Vector2(980f, 720f), new Color(0.035f, 0.055f, 0.06f, 0.86f));
+        hero.anchoredPosition = new Vector2(-380f, -20f);
+        var heroLine = SoloBilliardsUi.CreateNode("Line", hero);
+        SoloBilliardsUi.Anchor(heroLine, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(8f, 260f), new Vector2(48f, -48f));
+        SoloBilliardsUi.AddImage(heroLine, SoloBilliardsTheme.Gold, SoloBilliardsTheme.GetRoundedSprite());
 
-        var nineBall = SoloBilliardsUi.CreateTextButton(root, "NineBall", "9球", SoloBilliardsTheme.PanelSoft, SoloBilliardsTheme.Text, 32, StartNineBallMatch);
-        SoloBilliardsUi.Anchor(nineBall.GetComponent<RectTransform>(), new Vector2(0.5f, 0.38f), new Vector2(0.5f, 0.38f), new Vector2(0.5f, 0.5f), new Vector2(250f, 86f), new Vector2(140f, 0f));
+        var heroEyebrow = SoloBilliardsUi.CreateNode("Eyebrow", hero);
+        SoloBilliardsUi.Anchor(heroEyebrow, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(720f, 34f), new Vector2(92f, -70f));
+        SoloBilliardsUi.AddText(heroEyebrow, "ONE TABLE. ONE SHOT.", 20, TextAnchor.MiddleLeft, SoloBilliardsTheme.Gold, FontStyle.Bold);
 
-        var settings = SoloBilliardsUi.CreateTextButton(root, "Settings", "设置", new Color(0f, 0f, 0f, 0.45f), SoloBilliardsTheme.TextMuted, 24, ShowSettingsModal);
-        SoloBilliardsUi.Anchor(settings.GetComponent<RectTransform>(), new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.5f), new Vector2(180f, 64f), Vector2.zero);
+        var title = SoloBilliardsUi.CreateNode("Title", hero);
+        SoloBilliardsUi.Anchor(title, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(760f, 120f), new Vector2(92f, -106f));
+        var titleText = SoloBilliardsUi.AddText(title, "一杆上桌", 84, TextAnchor.MiddleLeft, SoloBilliardsTheme.Text, FontStyle.Bold);
+        SoloBilliardsUi.AddShadow(titleText, new Color(0f, 0f, 0f, 0.75f), new Vector2(0f, -6f));
+
+        var subtitle = SoloBilliardsUi.CreateNode("Subtitle", hero);
+        SoloBilliardsUi.Anchor(subtitle, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(740f, 62f), new Vector2(96f, -238f));
+        SoloBilliardsUi.AddText(subtitle, "无联网、无等待，瞄准、蓄力、击球。", 28, TextAnchor.MiddleLeft, SoloBilliardsTheme.TextMuted);
+
+        var quickStart = SoloBilliardsUi.CreateTextButton(hero, "QuickStart", "快速开始  ·  8球经典", new Color(0.9f, 0.7f, 0.25f, 1f), new Color(0.19f, 0.13f, 0.02f, 1f), 38, StartQuickMatch);
+        SoloBilliardsUi.Anchor(quickStart.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(570f, 112f), new Vector2(92f, 104f));
+
+        var practice = SoloBilliardsUi.CreateTextButton(hero, "Practice", "练习", SoloBilliardsTheme.PanelSoft, SoloBilliardsTheme.Text, 28, StartPracticeMatch);
+        SoloBilliardsUi.Anchor(practice.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(270f, 76f), new Vector2(92f, 28f));
+
+        var nineBall = SoloBilliardsUi.CreateTextButton(hero, "NineBall", "9球挑战", SoloBilliardsTheme.PanelSoft, SoloBilliardsTheme.Text, 28, StartNineBallMatch);
+        SoloBilliardsUi.Anchor(nineBall.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(270f, 76f), new Vector2(392f, 28f));
+
+        var modes = CreatePanel(root, new Vector2(0.5f, 0.5f), new Vector2(520f, 720f), new Color(0.025f, 0.035f, 0.04f, 0.88f));
+        modes.anchoredPosition = new Vector2(420f, -20f);
+        var modeTitle = SoloBilliardsUi.CreateNode("Title", modes);
+        SoloBilliardsUi.Anchor(modeTitle, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(420f, 48f), new Vector2(44f, -52f));
+        SoloBilliardsUi.AddText(modeTitle, "快速入口", 30, TextAnchor.MiddleLeft, SoloBilliardsTheme.Text, FontStyle.Bold);
+        var modeHint = SoloBilliardsUi.CreateNode("Hint", modes);
+        SoloBilliardsUi.Anchor(modeHint, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(420f, 34f), new Vector2(44f, -92f));
+        SoloBilliardsUi.AddText(modeHint, "选择一种节奏，马上开始。", 20, TextAnchor.MiddleLeft, SoloBilliardsTheme.TextMuted);
+
+        var modeClassic = SoloBilliardsUi.CreateTextButton(modes, "Classic", "8球经典\nAI 对战", new Color(0.12f, 0.34f, 0.48f, 0.92f), SoloBilliardsTheme.Text, 28, StartQuickMatch);
+        SoloBilliardsUi.Anchor(modeClassic.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(432f, 154f), new Vector2(44f, 330f));
+        var modePractice = SoloBilliardsUi.CreateTextButton(modes, "Practice", "练习模式\n自由走位", new Color(0.12f, 0.34f, 0.24f, 0.92f), SoloBilliardsTheme.Text, 28, StartPracticeMatch);
+        SoloBilliardsUi.Anchor(modePractice.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(432f, 154f), new Vector2(44f, 150f));
+        var modeNine = SoloBilliardsUi.CreateTextButton(modes, "Nine", "9球挑战\n顺序清台", new Color(0.48f, 0.27f, 0.1f, 0.92f), SoloBilliardsTheme.Text, 28, StartNineBallMatch);
+        SoloBilliardsUi.Anchor(modeNine.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(432f, 154f), new Vector2(44f, -30f));
     }
 
     private void StartQuickMatch()
@@ -727,7 +762,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
     private void ShowModeSelectScreen()
     {
         localVersusEnabled = false;
-        var root = BeginScreen("ModeSelect", false);
+        var root = BeginScreen("ModeSelect", true);
         if (UseDesignScreenIfAvailable(root))
         {
             return;
@@ -735,15 +770,15 @@ public sealed class SoloBilliardsApp : MonoBehaviour
 
         BuildTopHeader(root, "选择模式", true, ShowHomeScreen);
 
-        CreateModeCard(root, new Vector2(0f, 420f), "练习", "自由练杆与走位练习", SoloBilliardsTheme.Green, () =>
+        CreateModeCard(root, new Vector2(-430f, 110f), "练习", "自由练杆与走位练习", SoloBilliardsTheme.Green, () =>
         {
             StartPracticeMatch();
         });
-        CreateModeCard(root, new Vector2(0f, 180f), "8球经典", "与 AI 进行完整一局对战", SoloBilliardsTheme.Blue, () =>
+        CreateModeCard(root, new Vector2(430f, 110f), "8球经典", "与 AI 进行完整一局对战", SoloBilliardsTheme.Blue, () =>
         {
             StartQuickMatch();
         });
-        CreateModeCard(root, new Vector2(0f, -60f), "9球挑战", "顺序击球，快速终结", SoloBilliardsTheme.Orange, () =>
+        CreateModeCard(root, new Vector2(0f, -240f), "9球挑战", "顺序击球，快速终结", SoloBilliardsTheme.Orange, () =>
         {
             StartNineBallMatch();
         });
@@ -752,7 +787,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
     private void ShowDifficultyScreen()
     {
         localVersusEnabled = false;
-        var root = BeginScreen("Difficulty", false);
+        var root = BeginScreen("Difficulty", true);
         if (UseDesignScreenIfAvailable(root))
         {
             return;
@@ -760,9 +795,9 @@ public sealed class SoloBilliardsApp : MonoBehaviour
 
         BuildTopHeader(root, "AI难度", true, ShowModeSelectScreen);
 
-        CreateDifficultyCard(root, new Vector2(-280f, 180f), "简单", "适合新手体验", SoloBilliardsTheme.Green, SoloBilliardsDifficulty.Easy);
-        CreateDifficultyCard(root, new Vector2(0f, 180f), "普通", "有一定挑战性", SoloBilliardsTheme.Blue, SoloBilliardsDifficulty.Normal);
-        CreateDifficultyCard(root, new Vector2(280f, 180f), "困难", "会防守和走位", SoloBilliardsTheme.Purple, SoloBilliardsDifficulty.Hard);
+        CreateDifficultyCard(root, new Vector2(-360f, 40f), "简单", "适合新手体验", SoloBilliardsTheme.Green, SoloBilliardsDifficulty.Easy);
+        CreateDifficultyCard(root, new Vector2(0f, 40f), "普通", "有一定挑战性", SoloBilliardsTheme.Blue, SoloBilliardsDifficulty.Normal);
+        CreateDifficultyCard(root, new Vector2(360f, 40f), "困难", "会防守和走位", SoloBilliardsTheme.Purple, SoloBilliardsDifficulty.Hard);
 
         var confirm = SoloBilliardsUi.CreateTextButton(root, "Confirm", "确认", new Color(0.9f, 0.72f, 0.26f, 1f), new Color(0.2f, 0.14f, 0.03f, 1f), 46, StartGame);
         SoloBilliardsUi.Anchor(confirm.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(420f, 110f), new Vector2(0f, 120f));
@@ -1219,7 +1254,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
         aiBallRowKey = string.Empty;
 
         var aimArea = SoloBilliardsUi.CreateNode("AimArea", root);
-        SoloBilliardsUi.Anchor(aimArea, leftHandMode ? new Vector2(0.62f, 0.5f) : new Vector2(0.48f, 0.5f), leftHandMode ? new Vector2(0.62f, 0.5f) : new Vector2(0.48f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1320f, 720f), Vector2.zero);
+        SoloBilliardsUi.Anchor(aimArea, leftHandMode ? new Vector2(0.60f, 0.5f) : new Vector2(0.47f, 0.5f), leftHandMode ? new Vector2(0.60f, 0.5f) : new Vector2(0.47f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(1280f, 680f), Vector2.zero);
         var aimRelay = SoloBilliardsUi.AddGestureRelay(aimArea);
         aimRelay.pointerDown += data =>
         {
@@ -1259,19 +1294,19 @@ public sealed class SoloBilliardsApp : MonoBehaviour
         hudStateTint = SoloBilliardsUi.AddImage(stateTint, new Color(0.7f, 0.08f, 0.05f, 0f), SoloBilliardsTheme.GetRoundedSprite());
         hudStateTint.raycastTarget = false;
 
-        var topBar = CreatePanel(root, new Vector2(0.5f, 1f), new Vector2(1760f, 156f), new Color(0.04f, 0.045f, 0.05f, 0.76f));
-        topBar.anchoredPosition = new Vector2(0f, -84f);
+        var topBar = CreatePanel(root, new Vector2(0.5f, 1f), new Vector2(1760f, 128f), new Color(0.04f, 0.045f, 0.05f, 0.82f));
+        topBar.anchoredPosition = new Vector2(0f, -72f);
         BuildGameScoreTop(topBar);
 
-        var banner = CreatePanel(root, new Vector2(0.5f, 0.18f), new Vector2(520f, 76f), new Color(0.55f, 0.13f, 0.1f, 0.8f));
+        var banner = CreatePanel(root, new Vector2(0.5f, 0.62f), new Vector2(520f, 68f), new Color(0.55f, 0.13f, 0.1f, 0.8f));
         hudBannerImage = banner.GetComponent<Image>();
         hudBannerImage.color = new Color(0.55f, 0.13f, 0.1f, 0f);
         hudBanner = SoloBilliardsUi.AddText(SoloBilliardsUi.CreateNode("BannerText", banner), string.Empty, 28, TextAnchor.MiddleCenter, SoloBilliardsTheme.Text, FontStyle.Bold);
-        SoloBilliardsUi.Stretch(hudBanner.rectTransform, new Vector2(20f, 8f), new Vector2(-20f, -8f));
+        SoloBilliardsUi.Stretch(hudBanner.rectTransform, new Vector2(20f, 6f), new Vector2(-20f, -6f));
 
         powerPanel = SoloBilliardsUi.CreateNode("Power", root);
-        SoloBilliardsUi.Anchor(powerPanel, leftHandMode ? new Vector2(0.09f, 0.48f) : new Vector2(0.91f, 0.48f), leftHandMode ? new Vector2(0.09f, 0.48f) : new Vector2(0.91f, 0.48f), new Vector2(0.5f, 0.5f), new Vector2(102f, 444f), Vector2.zero);
-        var powerArt = SoloBilliardsUi.AddImage(powerPanel, Color.white, LoadGameSprite("ArtCuts/Game/power_meter"));
+        SoloBilliardsUi.Anchor(powerPanel, leftHandMode ? new Vector2(0.075f, 0.50f) : new Vector2(0.925f, 0.50f), leftHandMode ? new Vector2(0.075f, 0.50f) : new Vector2(0.925f, 0.50f), new Vector2(0.5f, 0.5f), new Vector2(86f, 360f), Vector2.zero);
+        var powerArt = SoloBilliardsUi.AddImage(powerPanel, Color.white, LoadGameSprite("ArtCuts/Landscape/power_meter"));
         powerArt.type = Image.Type.Simple;
         powerArt.preserveAspect = true;
         var powerRelay = SoloBilliardsUi.AddGestureRelay(powerPanel);
@@ -1287,10 +1322,10 @@ public sealed class SoloBilliardsApp : MonoBehaviour
         SoloBilliardsUi.Anchor(powerValue, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(120f, 40f), new Vector2(0f, 24f));
         hudPowerValue = SoloBilliardsUi.AddText(powerValue, "35", 24, TextAnchor.MiddleCenter, SoloBilliardsTheme.Gold);
 
-        var spinPanel = CreatePanel(root, leftHandMode ? new Vector2(0.83f, 0.14f) : new Vector2(0.17f, 0.14f), new Vector2(520f, 220f), new Color(0f, 0f, 0f, 0.55f));
+        var spinPanel = CreatePanel(root, leftHandMode ? new Vector2(0.78f, 0.14f) : new Vector2(0.22f, 0.14f), new Vector2(430f, 170f), new Color(0f, 0f, 0f, 0.55f));
         BuildSpinPanel(spinPanel);
 
-        var shotButton = CreateGameTextureButton(root, "Shot", "ArtCuts/Game/shot_button", new Vector2(237f, 253f), leftHandMode ? new Vector2(0.08f, 0.12f) : new Vector2(0.92f, 0.12f), () => { });
+        var shotButton = CreateGameTextureButton(root, "Shot", "ArtCuts/Landscape/shot_button", new Vector2(188f, 200f), leftHandMode ? new Vector2(0.08f, 0.16f) : new Vector2(0.92f, 0.16f), () => { });
         hudShotButton = shotButton;
         hudShotImage = shotButton.GetComponent<Image>();
         hudShotLabel = null;
@@ -1308,26 +1343,26 @@ public sealed class SoloBilliardsApp : MonoBehaviour
             board.ReleaseShot();
         };
 
-        CreateGameTextureButton(root, "Pause", "ArtCuts/Game/pause_button", new Vector2(96f, 98f), new Vector2(0.05f, 0.94f), ShowPauseModal);
-        CreateGameTextureButton(root, "Rules", "ArtCuts/Game/rules_button", new Vector2(87f, 102f), new Vector2(0.95f, 0.94f), ShowRulesModal);
+        CreateGameTextureButton(root, "Pause", "ArtCuts/Landscape/pause_button", new Vector2(76f, 78f), new Vector2(0.045f, 0.93f), ShowPauseModal);
+        CreateGameTextureButton(root, "Rules", "ArtCuts/Landscape/rules_button", new Vector2(72f, 82f), new Vector2(0.955f, 0.93f), ShowRulesModal);
 
-        var footer = CreatePanel(root, new Vector2(0.5f, 0.08f), new Vector2(500f, 104f), new Color(0f, 0f, 0f, 0.38f));
+        var footer = CreatePanel(root, new Vector2(0.5f, 0.07f), new Vector2(420f, 86f), new Color(0f, 0f, 0f, 0.42f));
         var angleReadout = SoloBilliardsUi.CreateNode("AimReadout", footer);
-        SoloBilliardsUi.Anchor(angleReadout, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(320f, 28f), new Vector2(0f, 18f));
-        hudAimAngle = SoloBilliardsUi.AddText(angleReadout, "瞄准 0°", 20, TextAnchor.MiddleCenter, SoloBilliardsTheme.TextMuted);
+        SoloBilliardsUi.Anchor(angleReadout, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(300f, 24f), new Vector2(0f, 14f));
+        hudAimAngle = SoloBilliardsUi.AddText(angleReadout, "瞄准 0°", 18, TextAnchor.MiddleCenter, SoloBilliardsTheme.TextMuted);
 
-        CreateRoundHudButton(footer, -180f, "-", () => board.NudgeAim(-2f));
+        CreateRoundHudButton(footer, -150f, "-", () => board.NudgeAim(-2f));
         CreatePrecisionHudButton(footer, 0f);
-        CreateRoundHudButton(footer, 180f, "+", () => board.NudgeAim(2f));
+        CreateRoundHudButton(footer, 150f, "+", () => board.NudgeAim(2f));
 
         freeBallButton = SoloBilliardsUi.CreateTextButton(root, "FreeBall", "确认放置", new Color(0.88f, 0.68f, 0.24f, 1f), new Color(0.24f, 0.17f, 0.03f, 1f), 34, () => board.ConfirmFreeBallPlacement()).gameObject;
         freeBallImage = freeBallButton.GetComponent<Image>();
         freeBallLabel = freeBallButton.GetComponentInChildren<Text>();
-        SoloBilliardsUi.Anchor(freeBallButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0.16f), new Vector2(0.5f, 0.16f), new Vector2(0.5f, 0.5f), new Vector2(280f, 88f), Vector2.zero);
+        SoloBilliardsUi.Anchor(freeBallButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0.22f), new Vector2(0.5f, 0.22f), new Vector2(0.5f, 0.5f), new Vector2(280f, 78f), Vector2.zero);
         freeBallButton.SetActive(false);
 
         freeBallResetButton = SoloBilliardsUi.CreateTextButton(root, "FreeBallReset", "重置位置", new Color(0f, 0f, 0f, 0.58f), SoloBilliardsTheme.Text, 26, () => board.ResetFreeBallPlacement()).gameObject;
-        SoloBilliardsUi.Anchor(freeBallResetButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0.16f), new Vector2(0.5f, 0.16f), new Vector2(0.5f, 0.5f), new Vector2(180f, 72f), new Vector2(-250f, 0f));
+        SoloBilliardsUi.Anchor(freeBallResetButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0.22f), new Vector2(0.5f, 0.22f), new Vector2(0.5f, 0.5f), new Vector2(170f, 66f), new Vector2(-240f, 0f));
         freeBallResetButton.SetActive(false);
 
         undoButton = SoloBilliardsUi.CreateTextButton(root, "Undo", "撤销上一杆", new Color(0f, 0f, 0f, 0.58f), SoloBilliardsTheme.Text, 24, UndoPracticeShot).gameObject;
@@ -1978,21 +2013,21 @@ public sealed class SoloBilliardsApp : MonoBehaviour
 
     private void BuildTopHeader(Transform parent, string title, bool back, UnityEngine.Events.UnityAction backAction)
     {
-        var header = CreatePanel(parent, new Vector2(0.5f, 1f), new Vector2(980f, 140f), new Color(0f, 0f, 0f, 0.4f));
-        header.anchoredPosition = new Vector2(0f, -76f);
+        var header = CreatePanel(parent, new Vector2(0.5f, 1f), new Vector2(1680f, 104f), new Color(0.015f, 0.025f, 0.03f, 0.86f));
+        header.anchoredPosition = new Vector2(0f, -58f);
 
         if (back)
         {
-            var backButton = SoloBilliardsUi.CreateTextButton(header, "Back", "←", new Color(0f, 0f, 0f, 0.24f), SoloBilliardsTheme.Text, 44, backAction);
-            SoloBilliardsUi.Anchor(backButton.GetComponent<RectTransform>(), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(82f, 82f), new Vector2(20f, 0f));
+            var backButton = SoloBilliardsUi.CreateTextButton(header, "Back", "返回", new Color(0f, 0f, 0f, 0.24f), SoloBilliardsTheme.Text, 24, backAction);
+            SoloBilliardsUi.Anchor(backButton.GetComponent<RectTransform>(), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(132f, 62f), new Vector2(22f, 0f));
         }
 
         var titleRect = SoloBilliardsUi.CreateNode("Title", header);
-        SoloBilliardsUi.Anchor(titleRect, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(400f, 60f), Vector2.zero);
-        SoloBilliardsUi.AddText(titleRect, title, 48, TextAnchor.MiddleCenter, SoloBilliardsTheme.Text, FontStyle.Bold);
+        SoloBilliardsUi.Anchor(titleRect, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(460f, 60f), new Vector2(184f, 0f));
+        SoloBilliardsUi.AddText(titleRect, title, 38, TextAnchor.MiddleLeft, SoloBilliardsTheme.Text, FontStyle.Bold);
 
-        var chipCoins = CreateCurrencyChip(header, new Vector2(260f, 0f), $" {coins}");
-        var chipGems = CreateCurrencyChip(header, new Vector2(430f, 0f), $" {gems}", true);
+        CreateCurrencyChip(header, new Vector2(560f, 0f), $" {coins}");
+        CreateCurrencyChip(header, new Vector2(730f, 0f), $" {gems}", true);
     }
 
     private void BuildShortcutRail(Transform parent)
@@ -2176,7 +2211,7 @@ public sealed class SoloBilliardsApp : MonoBehaviour
 
         var art = SoloBilliardsUi.CreateNode("SpinArt", parent);
         SoloBilliardsUi.Stretch(art, Vector2.zero, Vector2.zero);
-        var artImage = SoloBilliardsUi.AddImage(art, Color.white, LoadGameSprite("ArtCuts/Game/spin_panel"));
+        var artImage = SoloBilliardsUi.AddImage(art, Color.white, LoadGameSprite("ArtCuts/Landscape/spin_panel"));
         artImage.type = Image.Type.Simple;
         artImage.preserveAspect = true;
         artImage.raycastTarget = false;
